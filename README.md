@@ -1,26 +1,174 @@
-# WBO Whiteboard → Dopame OS
+# WBO 白板（whitebophir）for Dopame OS
 
-Star Hunter 2026 migration repository.
+把 [lovasoa/whitebophir](https://github.com/lovasoa/whitebophir) 迁移为 Dopame OS 应用。
+保留上游原来的页面、工具栏、Handlebars 模板和客户端交互；只做了在 Dopame
+运行所必需的兼容性补丁。
 
-- Event ID: `whitebophir`
-- Upstream: https://github.com/lovasoa/whitebophir
-- License: AGPL-3.0
-- Tier: C (10 points), difficulty 2/10
+- 上游版本：**whitebophir v2.18.48**（commit `73265cd`）
+- 上游许可证：AGPL-3.0-or-later，见 `LICENSE`
+- 应用 ID：`whitebophir`
+- 后端：上游 WBO 服务（Node/Bun + Socket.IO + SVG 文件存储）
+- 数据：每个白板保存为一个 SVG 文件，位于应用数据目录
 
-## Core features
+## 功能
 
-- [ ] Pen, line, rectangle and text tools all draw
-- [ ] Eraser works
-- [ ] Two windows open the same board and drawing appears in real time
-- [ ] After drawing, wait a few seconds and close; reopening keeps the board
-- [ ] Download the board as SVG
+- 画笔（Pencil）、直线（Straight line）、矩形（Rectangle）、椭圆（Ellipse）、文字（Text）
+- 橡皮擦（Eraser）
+- 同一白板打开两个窗口，实时同步
+- 关闭应用后重新打开，白板内容仍在
+- 下载白板为 SVG 图片
+- 另外保留上游的网格、手形选择、缩放、清空、颜色/粗细/透明度等工具
 
-## Status
+## 安装（干净 Dopame OS）
 
-Phase 1: scaffold inspection and migration planning.
+需要 Bun 1.4+ 和 acdev 1.2.3。
 
-## Migration notes
+```sh
+git clone https://github.com/0x00-Migration/app-whitebophir-Pratricia.git
+cd app-whitebophir-Pratricia
+bun install
+acdev check
+acdev build
+acdev install
+```
 
-- No database. Each board is persisted as an SVG file in the Dopame app data directory.
-- The app window has no address bar, so opening a second window/board needs an in-app entry.
-- Real-time sync uses socket.io; verify it works under Bun and the private socket runtime.
+然后在 Dopame 应用列表里打开 **WBO**。
+
+开发模式：
+
+```sh
+bun install
+acdev dev
+```
+
+如果要验证“两个窗口实时同步”，必须在桌面会话里运行（`acdev dev` 单应用会话
+不实现打开第二个应用窗口）：
+
+```sh
+acdev dev --desktop dopame
+# 或者传入一个 desktop 项目目录
+acdev dev . /path/to/desktop-project
+```
+
+## 使用
+
+1. 打开 WBO，在首页输入白板名，例如 `team-board`，点 **Go**。
+2. 用工具栏选择画笔、直线、矩形、椭圆、文字或橡皮擦在白板上操作。
+3. 在画板右上角点 **New window**。新窗口会自动打开同一个白板；在任一窗口画，
+   另一个窗口实时更新。
+   - 也可以从应用列表再打开一次 WBO，然后输入同一个白板名。
+4. 画完等待约 2–3 秒，让 WBO 把白板写入磁盘。
+5. 点工具栏的 **Download**，当前白板会导出为 `<白板名>.svg`。
+
+## 数据位置
+
+WBO 后端使用 `ACDE_APP_DATA` 作为应用数据目录，白板保存在：
+
+```text
+$ACDE_APP_DATA/boards/board-<白板名>.svg
+```
+
+在 Dopame OS / Linux 上通常是：
+
+```text
+~/.local/share/acde/storage/app-whitebophir/boards/
+```
+
+在 Windows 的 `acdev dev` 会话中通常是：
+
+```text
+%USERPROFILE%\.local\share\acde\storage\app-whitebophir\boards\
+```
+
+应用包本身是只读的；不要往仓库目录里写数据。
+
+下载的 SVG 通过 `acde:fs` 写入共享的 Downloads 文件夹。`acdev dev` 会话中
+对应 `~/.local/share/acde/places/downloads/`；Dopame OS 中就是用户的
+Downloads。若运行环境没有 `acde:fs`（普通浏览器），会退回上游的 Blob 下载。
+
+## 和上游的差异
+
+只改了在 Dopame 中运行所需的兼容层，没有重画界面：
+
+- **客户端改成 classic bundle**：Dopame 页面来自 `http://acde.local`，后端是
+  另一个 host；原生 ES module 会被运行时拒绝（`module ... is not a local file`）。
+  因此把 `board_boot.js`、`index.js` 和全部工具模块打成 IIFE classic 脚本，
+  页面用普通 `<script>` 加载。上游的模板、DOM、工具栏和绘制逻辑不变。
+- **工具注册表**：上游用动态 `import()` 加载工具；改为预生成的
+  `client-data/js/tool_module_bundle.js`，打包时静态引入全部工具。
+- **`import.meta`**：`board_full_runtime_modules.js` 和 `tool_icon_badge.js`
+  改用 `location.origin` 计算资源地址。
+- **`base href`**：`server/http/templating.mjs` 支持 `WBO_PUBLIC_ORIGIN`，
+  固定为 `http://acde.local`，避免页面把资源指向代理的 `localhost`。
+- **表单导航**：Dopame 窗口不执行表单默认 GET 跳转，`client-data/js/index.js`
+  改为显式 `location.assign()`。
+- **SVG 几何属性**：直线、矩形、椭圆工具把 `x1.baseVal.value` 等改成
+  `setAttribute()`；Dopame 的 SVG 实现没有这些 animated property。
+- **橡皮擦命中**：Dopame 的 `elementFromPoint` 不总能命中 SVG 子元素，
+  橡皮擦增加按 `getBBox()` 的坐标命中回退。
+- **SVG 导出**：Dopame 的 `XMLSerializer` 会生成 `<xmlns:g>` 这类无效前缀，
+  导出改用 `outerHTML`；Download 优先写入 Downloads，失败才走 Blob 下载。
+- **两窗口入口**：在画板 HUD 加了一个 **New window** 按钮，通过
+  `acde:open` 打开第二个窗口，并用 `localStorage` 把当前白板名传给新窗口。
+  这是唯一新增的界面元素。
+- **数据目录**：`WBO_HISTORY_DIR` 指向 `$ACDE_APP_DATA/boards`，保存间隔
+  调为 500 ms，保证画完 2–3 秒后退出也能落盘。
+
+## 未暴露 / 禁用的上游功能
+
+这个迁移是本地单机应用，不提供公网服务，因此以下功能没有配置或没有入口：
+
+- JWT 登录（`AUTH_SECRET_KEY` 未设置）
+- Cloudflare Turnstile 人机验证（没有密钥）
+- 版主、举报、封禁、临时版主等在线社区管理功能（没有版主配置）
+- OTLP/OpenTelemetry 导出（`OTEL_SDK_DISABLED=true`，不连外部服务）
+- 通过公网 URL 分享白板：只能在同一个应用实例的窗口之间协作
+
+白板的“公开板 / 随机板 / 命名板”页面仍然保留，但都只在本机应用内有效。
+
+## 已知问题
+
+- 不支持跨机器协作；没有配置公网地址和端口。
+- `acde:open` 在 `acdev dev` 的单应用会话中不可用，此时 **New window** 会提示
+  从应用列表再次打开 WBO；在 Dopame 桌面/正式安装环境中正常。
+- Download 直接写入 Downloads，不弹保存对话框。
+- 上游的 JWT/版主/举报 UI 代码仍在 bundle 中，但没有配置入口；README 不把它们
+  算作可用功能。
+- 手形工具对复杂 SVG transform 的选择行为取决于 Dopame 渲染器；核心的画笔、
+  直线、矩形、椭圆、文字、橡皮擦、实时同步、持久化和 SVG 下载均已验证。
+
+## 从源码重新生成 vendor bundle
+
+`vendor/wbo-server.js`、`client-data/js/board.bundle.js` 和
+`client-data/js/index.bundle.js` 已提交，正常安装不需要重新生成。修改上游源码后：
+
+```sh
+bun install --cwd server
+bun run build:vendor
+```
+
+这会重新生成服务端 bundle、两个客户端 classic bundle 和
+`client-data/js/tool_module_bundle.js`。
+
+## 验证记录
+
+在 `acdev dev` 的桌面会话中完成：
+
+- 画笔、直线、矩形、椭圆、文字、橡皮擦均可用，控制台无错误
+- 两个窗口打开同一白板，画笔操作实时同步
+- 画完等待 3 秒，完全退出应用/开发会话后重新打开，内容仍在
+- Download 生成有效的 SVG（`<svg xmlns=...>`，包含 line/ellipse/text/path）
+
+## 目录结构
+
+```text
+acde.config.jsonc          应用配置（entry "/", backend, capabilities）
+src/server.ts              Dopame 后端入口，设置数据目录和 WBO 环境变量
+wbo-entry.mjs              上游 server 的 bundle 入口
+server/                    上游 WBO 服务端（含必要补丁）
+client-data/               上游 WBO 客户端（含必要补丁和 classic bundle）
+vendor/wbo-server.js       预打包的后端（含 npm 依赖）
+vendor/translations.json   后端模板翻译
+scripts/build-vendor.mjs   重新生成 vendor bundle 的脚本
+icon.svg                   应用图标
+```

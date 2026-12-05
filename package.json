@@ -1,11 +1,13 @@
 {
-  "name": "my-app",
+  "name": "whitebophir",
+  "version": "2.18.48",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "acdev dev",
     "build": "acdev build",
-    "check": "acdev check"
+    "check": "acdev check",
+    "build:vendor": "bun scripts/build-vendor.mjs"
   },
   "devDependencies": {
     "@acde/api": "file:./.acde-sdk"
