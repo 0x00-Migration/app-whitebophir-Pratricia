@@ -68,23 +68,43 @@ WBO 后端使用 `ACDE_APP_DATA` 作为应用数据目录，白板保存在：
 $ACDE_APP_DATA/boards/board-<白板名>.svg
 ```
 
-在 Dopame OS / Linux 上通常是：
+在 Linux（包括 Dopame OS 正式安装）上通常是：
 
 ```text
-~/.local/share/acde/storage/app-whitebophir/boards/
+~/.local/share/acde/apps/whitebophir/boards/
 ```
 
-在 Windows 的 `acdev dev` 会话中通常是：
+如果设置了 `XDG_DATA_HOME`，就是：
 
 ```text
-%USERPROFILE%\.local\share\acde\storage\app-whitebophir\boards\
+$XDG_DATA_HOME/acde/apps/whitebophir/boards/
 ```
+
+在 Windows 的 `acdev dev` 会话中实际路径是：
+
+```text
+%USERPROFILE%\.local\share\acde\apps\whitebophir\boards\
+```
+
+例如本机验证生成了：
+
+```text
+C:\Users\17038\.local\share\acde\apps\whitebophir\boards\board-acceptance-test.svg
+```
+
+注意：`acde/storage/app-whitebophir/` 是浏览器的 localStorage/cookie 存储位置，
+不是白板文件；白板只在上面的 `apps/whitebophir/boards/` 下。
 
 应用包本身是只读的；不要往仓库目录里写数据。
 
-下载的 SVG 通过 `acde:fs` 写入共享的 Downloads 文件夹。`acdev dev` 会话中
-对应 `~/.local/share/acde/places/downloads/`；Dopame OS 中就是用户的
-Downloads。若运行环境没有 `acde:fs`（普通浏览器），会退回上游的 Blob 下载。
+下载的 SVG 通过 `acde:fs` 写入共享的 Downloads 文件夹：
+
+- Dopame OS 正式安装：用户的系统 Downloads，通常是 `~/Downloads/`
+- Windows 的 `acdev dev` 会话：实际是
+  `%USERPROFILE%\.local\share\acdev\places\downloads\`
+  （例如本机验证的 `C:\Users\17038\.local\share\acdev\places\downloads\acceptance-test.svg`）
+
+若运行环境没有 `acde:fs`（普通浏览器），会退回上游的 Blob 下载。
 
 ## 和上游的差异
 
