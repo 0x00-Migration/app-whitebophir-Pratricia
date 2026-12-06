@@ -114,6 +114,9 @@ C:\Users\17038\.local\share\acde\apps\whitebophir\boards\board-acceptance-test.s
   另一个 host；原生 ES module 会被运行时拒绝（`module ... is not a local file`）。
   因此把 `board_boot.js`、`index.js` 和全部工具模块打成 IIFE classic 脚本，
   页面用普通 `<script>` 加载。上游的模板、DOM、工具栏和绘制逻辑不变。
+- **Socket.IO 客户端打包**：`socket.io-client` 直接打进画板 bundle，不再依赖
+  `/socket.io/socket.io.js` 的单独脚本请求；后端重启时页面不会因为脚本加载失败
+  而永久停在 Loading。
 - **工具注册表**：上游用动态 `import()` 加载工具；改为预生成的
   `client-data/js/tool_module_bundle.js`，打包时静态引入全部工具。
 - **`import.meta`**：`board_full_runtime_modules.js` 和 `tool_icon_badge.js`
@@ -169,6 +172,26 @@ bun run build:vendor
 
 这会重新生成服务端 bundle、两个客户端 classic bundle 和
 `client-data/js/tool_module_bundle.js`。
+
+## 自动化测试
+
+`e2e/wbo.e2e.ts` 使用 `acdev/test`：
+
+```sh
+acdev test --workers 1
+```
+
+host 单应用会话会跑核心流程：命名白板、画笔、橡皮擦、重新加载后的持久化、SVG 下载；
+`New window` 用例在 host 上是 skipped，因为单应用会话不能打开第二个应用窗口。
+
+在 Dopame OS 桌面/VM 会话里跑：
+
+```sh
+acdev test --vm --workers 1
+```
+
+同一个文件会额外启用 `New window` 用例：确认第二个窗口打开同一白板、工具栏可用。
+**实时同步不在 e2e 中断言**：`acdev test` 驱动打开的第二窗口是另一个 app 实例（独立后端），无法自动观察同一实例内的实时广播；两窗口实时同步已按下面的手工流程验证，README 不把它算作自动覆盖。
 
 ## 验证记录
 

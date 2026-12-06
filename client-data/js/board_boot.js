@@ -1,9 +1,14 @@
+import { io } from "socket.io-client";
 import {
   attachPanReadyRuntime,
   createBoardRuntimeShellFromPage,
 } from "./board_bootstrap.js";
 import { errorLogFields, logFrontendEvent } from "./frontend_logging.js";
 import { markPerformance } from "./performance_metrics.js";
+
+// Dopame bundles the board client as a classic script; bundle the Socket.IO
+// client too, so a backend restart cannot leave the page without it.
+globalThis.io = io;
 
 const documentElement = document.documentElement;
 
