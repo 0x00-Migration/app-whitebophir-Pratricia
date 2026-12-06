@@ -159,10 +159,42 @@ test("WBO: draw, erase, reload and download the board", async ({
   await stroke(w, from, to);
   await expect(w.locator("#drawingArea path")).toHaveCount(0);
 
-  // Draw again, wait for the 500 ms save, then reload the page.
+  // Draw again, then add the remaining core tools: line, rectangle and text.
   await w.getByRole("button", { name: "Pencil" }).click();
   await stroke(w, from, to);
   await expect(w.locator("#drawingArea path")).toHaveCount(1);
+
+  await w.getByRole("button", { name: "Straight line" }).click();
+  await stroke(
+    w,
+    { x: box.x + box.width * 0.2, y: box.y + box.height * 0.62 },
+    { x: box.x + box.width * 0.34, y: box.y + box.height * 0.72 },
+  );
+  await expect(w.locator("#drawingArea line")).toHaveCount(1);
+
+  await w.getByRole("button", { name: "Rectangle" }).click();
+  await stroke(
+    w,
+    { x: box.x + box.width * 0.42, y: box.y + box.height * 0.6 },
+    { x: box.x + box.width * 0.55, y: box.y + box.height * 0.72 },
+  );
+  await expect(w.locator("#drawingArea rect")).toHaveCount(1);
+
+  await w.getByRole("button", { name: "Text" }).click();
+  const textPoint = {
+    x: box.x + box.width * 0.66,
+    y: box.y + box.height * 0.66,
+  };
+  await w.mouse.move(textPoint.x, textPoint.y);
+  await w.mouse.down();
+  await w.mouse.up();
+  const textInput = w.locator("#textToolInput");
+  await expect(textInput).toBeVisible();
+  await textInput.fill("E2E text 123");
+  await textInput.press("Escape");
+  await expect(w.locator("#drawingArea text")).toContainText("E2E text 123");
+
+  // Wait for the 500 ms save, then reload the page.
   await new Promise((resolve) => setTimeout(resolve, 2500));
   // A guest reload can restore the board URL and give the window another id,
   // so after the reload open a fresh home window and the same board again.
@@ -174,6 +206,9 @@ test("WBO: draw, erase, reload and download the board", async ({
   w = await openApp(app, acde);
   w = await openBoard(acde, w, boardName);
   await expect(w.locator("#drawingArea path")).toHaveCount(1);
+  await expect(w.locator("#drawingArea line")).toHaveCount(1);
+  await expect(w.locator("#drawingArea rect")).toHaveCount(1);
+  await expect(w.locator("#drawingArea text")).toContainText("E2E text 123");
   lastBoard = { ref: (await w.info()).ref, name: boardName };
 
   // The app's in-app second-window entry is part of the UI.
@@ -207,6 +242,9 @@ test("WBO: draw, erase, reload and download the board", async ({
   );
   expect(svg).toContain("<svg");
   expect(svg).toContain("<path");
+  expect(svg).toContain("<line");
+  expect(svg).toContain("<rect");
+  expect(svg).toContain("E2E text 123");
   expect(svg).not.toContain("xmlns:g");
 }, { timeout: 600000 });
 
