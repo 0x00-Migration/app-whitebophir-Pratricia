@@ -19,7 +19,13 @@
 - 下载白板为 SVG 图片
 - 另外保留上游的网格、手形选择、缩放、清空、颜色/粗细/透明度等工具
 
-## 安装（干净 Dopame OS）
+## 在 Dopame OS 上安装（验收）
+
+在刚装好的 Dopame OS 上，安装本仓库构建出的应用包，然后从应用列表打开 WBO。运行时不需要 `bun install`、`acdev build`、改配置或手动补依赖；前端产物、后端和随包程序都在包内。
+
+下面的“从源码构建”步骤只用于开发或复现构建。
+
+## 从源码构建（开发）
 
 需要 Bun 1.4+ 和 acdev 1.2.3。
 
@@ -105,6 +111,16 @@ C:\Users\17038\.local\share\acde\apps\whitebophir\boards\board-acceptance-test.s
   （例如本机验证的 `C:\Users\17038\.local\share\acdev\places\downloads\acceptance-test.svg`）
 
 若运行环境没有 `acde:fs`（普通浏览器），会退回上游的 Blob 下载。
+
+## 服务与通信
+
+- 随包带的服务：无（`vendor/wbo-server.js`、`client-data` 都在应用包内）。
+- 现场安装：无。
+- 后端：WBO 服务监听应用私有端口 5001，由 Dopame 改成私有 socket；页面同源访问。
+
+## 使用的 AI 工具
+
+迁移、代码修改、测试和文档由 OpenCode 编码代理（DeepSeek V4.1 Flash）协助完成；没有把未公开的上游开发文档提供给外部 AI 工具。
 
 ## 和上游的差异
 
@@ -192,6 +208,14 @@ acdev test --vm --workers 1
 
 同一个文件会额外启用 `New window` 用例：确认第二个窗口打开同一白板、工具栏可用。
 **实时同步不在 e2e 中断言**：`acdev test` 驱动打开的第二窗口是另一个 app 实例（独立后端），无法自动观察同一实例内的实时广播；两窗口实时同步已按下面的手工流程验证，README 不把它算作自动覆盖。
+
+## 核心功能验证步骤
+
+1. **画笔/直线/矩形/文字**：进入命名白板，分别选择 Pencil、Straight line、Rectangle、Text，在白板区域绘制或点击输入，确认出现对应的 SVG 元素。
+2. **橡皮擦**：选择 Eraser，在已画内容上拖动，确认内容被擦除或路径数量变化。
+3. **两窗口实时同步**：点 New window 打开同一白板；在一个窗口画一笔，另一个窗口几秒内出现。
+4. **持久化**：画完等待 2–3 秒，完全退出应用再打开，重新进入同名白板，确认内容还在。
+5. **SVG 下载**：点 Download，确认 Downloads 中出现 `<白板名>.svg`，文件包含 `<svg>` 和绘制内容。
 
 ## 验证记录
 
