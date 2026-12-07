@@ -77,11 +77,25 @@ async function openBoard(
   app: AppWindow,
   boardName: string,
 ): Promise<AppWindow> {
-  // openApp gives the test a window on the home page.
-  await expect(app.getByRole("heading", { name: "WBO" })).toBeVisible({
+  // openApp can hand back a window restored on a board after a VM reboot;
+  // go back to the home page before entering the board name.
+  try {
+    await expect(app.getByRole("heading", { name: "WBO" })).toBeVisible({
+      timeout: 10000,
+    });
+  } catch (_) {
+    await app.evaluate("location.assign('/')");
+    await expect(app.getByRole("heading", { name: "WBO" })).toBeVisible({
+      timeout: PAGE_TIMEOUT,
+    });
+  }
+  await expect(app.locator("#board")).toBeVisible({
     timeout: PAGE_TIMEOUT,
   });
   await app.locator("#board").fill(boardName);
+  await expect(app.getByRole("button", { name: "Go" })).toBeVisible({
+    timeout: PAGE_TIMEOUT,
+  });
   await app.getByRole("button", { name: "Go" }).click();
   await expect
     .poll(
