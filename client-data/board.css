@@ -1702,3 +1702,26 @@ text {
   -moz-user-select: none;
 }
 
+/* Dopame: in-app entry to a second window on the same board. */
+#newWindowButton {
+  border: 1px solid var(--board-control-border);
+  border-radius: 4px;
+  background: var(--board-control-bg);
+  color: #374151;
+  box-shadow: var(--board-control-shadow);
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+#newWindowButton:hover {
+  filter: brightness(0.96);
+}
+
+#newWindowButton:focus-visible {
+  outline: 2px solid var(--board-control-border);
+  outline-offset: 2px;
+}
+

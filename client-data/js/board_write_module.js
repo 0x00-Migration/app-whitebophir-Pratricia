@@ -16,6 +16,10 @@ import { SocketEvents } from "./socket_events.js";
 
 // Keep usage inside every server-sized interval, with room for transport jitter.
 const RATE_LIMIT_WINDOW_SAFETY_MS = 250;
+// Dopame can run two windows as two app instances with separate WBO backends.
+// They share the app's private folder, so committed draw messages are relayed
+// through per-instance files there and replayed by the other instance.
+const INSTANCE_RELAY_MAX_AGE_MS = 30000;
 const RATE_LIMIT_KINDS = /** @type {RateLimitKind[]} */ (
   RateLimitCommon.RATE_LIMIT_KINDS
 );
@@ -58,6 +62,131 @@ export class WriteModule {
       destructive: null,
       text: null,
     };
+    this.instanceRelayId = Math.random().toString(36).slice(2);
+    // The board file already holds everything drawn before this page started;
+    // ignore older relay entries so a reload does not replay them twice.
+    this.relayStartedAt = Date.now();
+    this.instanceRelaySeq = 0;
+    this.relayQueue = [];
+    this.relayLastSeq = new Map();
+    this.relayApply = Promise.resolve();
+    this.relayWrite = Promise.resolve();
+    this.relayTimer = /** @type {number | null} */ (null);
+    this.relayPolling = false;
+    this.relayPeerNames = new Set();
+    this.relayLastList = 0;
+    this.fs = /** @type {any} */ (null);
+    if (typeof window !== "undefined" && window.setInterval) {
+      import("acde:fs")
+        .then((module) => {
+          this.fs = module.fs || module.default;
+          if (this.relayQueue.length > 0) this.scheduleRelayFlush();
+        })
+        .catch(() => {});
+      window.setInterval(() => this.pollInstanceRelay(), 150);
+    }
+  }
+
+  relayFileName() {
+    const board = this.getTools().identity.boardName;
+    return (
+      "wbo-live-" +
+      encodeURIComponent(board) +
+      "-" +
+      this.instanceRelayId +
+      ".json"
+    );
+  }
+
+  /** @param {LiveBoardMessage} message */
+  relayToOtherInstances(message) {
+    if (!message || message.tool === undefined) return;
+    if (TOOL_ID_BY_CODE[message.tool] === "cursor") return;
+    this.relayQueue.push({
+      board: this.getTools().identity.boardName,
+      from: this.instanceRelayId,
+      seq: ++this.instanceRelaySeq,
+      at: Date.now(),
+      message,
+    });
+    if (this.relayQueue.length > 240) {
+      this.relayQueue = this.relayQueue.slice(-240);
+    }
+    this.scheduleRelayFlush();
+  }
+
+  scheduleRelayFlush() {
+    if (this.relayTimer || !this.fs || !window.setTimeout) return;
+    this.relayTimer = window.setTimeout(() => {
+      this.relayTimer = null;
+      if (!this.fs) return;
+      const name = this.relayFileName();
+      const body = JSON.stringify(this.relayQueue);
+      this.relayWrite = this.relayWrite
+        .then(() => this.fs.writeFile("private", name, body))
+        .catch(() => {});
+    }, 50);
+  }
+
+  pollInstanceRelay() {
+    if (!this.fs || this.relayPolling) return;
+    const now = Date.now();
+    const interval = this.relayPeerNames.size > 0 ? 250 : 1200;
+    if (now - this.relayLastList < interval) return;
+    this.relayLastList = now;
+    this.relayPolling = true;
+    const Tools = this.getTools();
+    const prefix =
+      "wbo-live-" + encodeURIComponent(Tools.identity.boardName) + "-";
+    const own = this.relayFileName();
+    this.fs
+      .list("private", "", true)
+      .then(({ entries }) => {
+        const files = entries.filter(
+          (entry) =>
+            entry &&
+            typeof entry.name === "string" &&
+            entry.name.startsWith(prefix) &&
+            entry.name !== own,
+        );
+        this.relayPeerNames = new Set(files.map((entry) => entry.name));
+        return files.reduce(
+          (chain, entry) =>
+            chain.then(() => this.applyRelayFile(entry.name, Tools)),
+          Promise.resolve(),
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.relayPolling = false;
+      });
+  }
+
+  applyRelayFile(name, Tools) {
+    return this.fs
+      .readText("private", name)
+      .then(({ text }) => {
+        let queue;
+        try {
+          queue = JSON.parse(text);
+        } catch (_) {
+          return;
+        }
+        if (!Array.isArray(queue)) return;
+        for (const entry of queue) {
+          if (!entry || entry.from === this.instanceRelayId) continue;
+          if (entry.board !== Tools.identity.boardName) continue;
+          if (entry.at < this.relayStartedAt - 1000) continue;
+          if (Date.now() - entry.at > INSTANCE_RELAY_MAX_AGE_MS) continue;
+          const last = this.relayLastSeq.get(entry.from) || 0;
+          if (entry.seq <= last) continue;
+          this.relayLastSeq.set(entry.from, entry.seq);
+          this.relayApply = this.relayApply
+            .then(() => Tools.messages.messageForTool(entry.message))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 
   clearBufferedWriteTimer() {
@@ -371,7 +500,9 @@ export class WriteModule {
     const Tools = this.getTools();
     const liveData = /** @type {LiveBoardMessage} */ (data);
     Tools.messages.observeMessage(liveData);
-    return this.sendBufferedWrite(liveData);
+    const result = this.sendBufferedWrite(liveData);
+    if (result !== false) this.relayToOtherInstances(liveData);
+    return result;
   }
 
   /**

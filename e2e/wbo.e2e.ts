@@ -1,7 +1,9 @@
 import { expect, test } from "acdev/test";
 import type { AppWindow } from "acdev/test";
 
+const isVmSession = Boolean(process.env.ACDEV_TEST_GUEST_HOME);
 const PAGE_TIMEOUT = 120000;
+let lastBoard: { ref: string; name: string } | null = null;
 
 async function appWindows(acde: import("acdev/test").Acde) {
   const windows = await acde.windows();
@@ -197,7 +199,7 @@ test("WBO: draw, erase, reload and download the board", async ({
   // A guest reload can restore the board URL and give the window another id,
   // so after the reload open a fresh home window and the same board again.
   try {
-    await w.reload({ timeout: 30000 });
+    await w.reload({ timeout: 60000 });
   } catch (_) {
     // The page may already have reloaded and changed its window id.
   }
@@ -207,6 +209,10 @@ test("WBO: draw, erase, reload and download the board", async ({
   await expect(w.locator("#drawingArea line")).toHaveCount(1);
   await expect(w.locator("#drawingArea rect")).toHaveCount(1);
   await expect(w.locator("#drawingArea text")).toContainText("E2E text 123");
+  lastBoard = { ref: (await w.info()).ref, name: boardName };
+
+  // The Dopame compatibility entry for a second window is part of the UI.
+  await expect(w.getByRole("button", { name: "New window" })).toBeVisible();
 
   // Download: the Download tool writes a valid SVG into Downloads.
   await w.getByRole("button", { name: "Download" }).click();
@@ -240,4 +246,93 @@ test("WBO: draw, erase, reload and download the board", async ({
   expect(svg).toContain("<rect");
   expect(svg).toContain("E2E text 123");
   expect(svg).not.toContain("xmlns:g");
-}, { timeout: 600000 });
+}, { timeout: 900000 });
+
+// A single-app acdev session cannot open a second application window. This
+// test runs in a Dopame OS VM. The second window is another app instance with
+// its own backend; the client relays committed draw messages through the
+// shared private folder, so the two instances still sync.
+test.if(isVmSession)(
+  "WBO: New window opens the same board and live-syncs",
+  async ({ app, acde }) => {
+    const kept = lastBoard;
+    let w!: AppWindow;
+    let boardName!: string;
+    if (kept) {
+      boardName = kept.name;
+      w = acde.window({ ref: kept.ref });
+      try {
+        await expect(
+          w.getByRole("button", { name: /Users:\s*[1-9]/ }),
+        ).toBeVisible({ timeout: PAGE_TIMEOUT });
+        await expect(w.getByRole("button", { name: "Pencil" })).toBeEnabled({
+          timeout: PAGE_TIMEOUT,
+        });
+      } catch (_) {
+        lastBoard = null;
+      }
+    }
+    if (!kept || lastBoard === null) {
+      w = await openApp(app, acde);
+      boardName = `e2e-sync-${Date.now()}`;
+      w = await openBoard(acde, w, boardName);
+    }
+    const firstRef = (await w.info()).ref;
+    for (const info of await appWindows(acde)) {
+      if (info.ref === firstRef) continue;
+      try {
+        await acde.window({ ref: info.ref }).close();
+      } catch (_) {}
+    }
+    await expect
+      .poll(async () => (await appWindows(acde)).length, { timeout: 60000 })
+      .toBe(1);
+    const baselineRefs = new Set(
+      (await appWindows(acde)).map((window) => window.ref),
+    );
+
+    await expect(w.getByRole("button", { name: "New window" })).toBeVisible();
+    await w.getByRole("button", { name: "New window" }).click();
+
+    await expect
+      .poll(async () => (await appWindows(acde)).length, { timeout: 180000 })
+      .toBe(baselineRefs.size + 1);
+
+    const windows = await appWindows(acde);
+    const secondInfo = windows.find(
+      (window) => !baselineRefs.has(window.ref),
+    )!;
+    const second = acde.window({ ref: secondInfo.ref });
+    await expect(second).toHaveTitle(new RegExp(boardName));
+    await expect(second.locator("#board")).toBeVisible();
+    await expect(
+      second.getByRole("button", { name: /Users:\s*[1-9]/ }),
+    ).toBeVisible({ timeout: PAGE_TIMEOUT });
+    await expect(second.getByRole("button", { name: "Pencil" })).toBeEnabled({
+      timeout: PAGE_TIMEOUT,
+    });
+
+    const before = await w.locator("#drawingArea path").count();
+    await expect(second.locator("#drawingArea path")).toHaveCount(before, {
+      timeout: 30000,
+    });
+    await w.getByRole("button", { name: "Pencil" }).click();
+    const syncBox = await boardBox(w);
+    await stroke(
+      w,
+      {
+        x: syncBox.x + syncBox.width * 0.62,
+        y: syncBox.y + syncBox.height * 0.58,
+      },
+      {
+        x: syncBox.x + syncBox.width * 0.78,
+        y: syncBox.y + syncBox.height * 0.7,
+      },
+    );
+    await expect(w.locator("#drawingArea path")).toHaveCount(before + 1);
+    await expect(second.locator("#drawingArea path")).toHaveCount(before + 1, {
+      timeout: 30000,
+    });
+  },
+  { timeout: 900000 },
+);

@@ -58,6 +58,8 @@
 				<button id="boardNoticeDismiss" type="button"></button>
 			</div>
 		</section>
+		<button id="newWindowButton" class="board-new-window" type="button"
+			title="Open a second window on this board">New window</button>
 		<div id="boardStatusIndicator" class="board-status-card board-status-reconnecting" role="status"
 			aria-live="polite" data-state="reconnecting">
 			<span class="board-status-icon" aria-hidden="true"></span>
@@ -137,6 +139,7 @@
 	<script type="application/json" id="configuration">{{{ json configuration }}}</script>
 	<script type="application/json" id="board-state">{{{ json boardState }}}</script>
 	<script async src="../js/board.bundle.js"></script>
+	<script src="../js/acde_window.js"></script>
 
 	<div id="board">
 		{{{inlineBoardSvg}}}
