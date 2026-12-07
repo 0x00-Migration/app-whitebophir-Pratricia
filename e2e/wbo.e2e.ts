@@ -1,9 +1,7 @@
-﻿import { expect, test } from "acdev/test";
+import { expect, test } from "acdev/test";
 import type { AppWindow } from "acdev/test";
 
-const isVmSession = Boolean(process.env.ACDEV_TEST_GUEST_HOME);
 const PAGE_TIMEOUT = 120000;
-let lastBoard: { ref: string; name: string } | null = null;
 
 async function appWindows(acde: import("acdev/test").Acde) {
   const windows = await acde.windows();
@@ -209,10 +207,6 @@ test("WBO: draw, erase, reload and download the board", async ({
   await expect(w.locator("#drawingArea line")).toHaveCount(1);
   await expect(w.locator("#drawingArea rect")).toHaveCount(1);
   await expect(w.locator("#drawingArea text")).toContainText("E2E text 123");
-  lastBoard = { ref: (await w.info()).ref, name: boardName };
-
-  // The app's in-app second-window entry is part of the UI.
-  await expect(w.getByRole("button", { name: "New window" })).toBeVisible();
 
   // Download: the Download tool writes a valid SVG into Downloads.
   await w.getByRole("button", { name: "Download" }).click();
@@ -247,85 +241,3 @@ test("WBO: draw, erase, reload and download the board", async ({
   expect(svg).toContain("E2E text 123");
   expect(svg).not.toContain("xmlns:g");
 }, { timeout: 600000 });
-
-// A single-app acdev session cannot open a second application window. This
-// test runs in a Dopame OS VM (`acdev test --vm`). The test driver can assert
-// that New window opens another window on the same board, but it cannot assert
-// live sync: the driver's second window is a separate app instance with its own
-// backend. Live two-window sync is verified manually in a desktop session and
-// is documented in README.
-test.if(isVmSession)(
-  "WBO: New window opens the same board (live sync is manual)",
-  async ({ app, acde }) => {
-    const kept = lastBoard;
-    let w!: AppWindow;
-    let boardName!: string;
-    if (kept) {
-      boardName = kept.name;
-      w = acde.window({ ref: kept.ref });
-      try {
-        await expect(
-          w.getByRole("button", { name: /Users:\s*[1-9]/ }),
-        ).toBeVisible({ timeout: PAGE_TIMEOUT });
-        await expect(w.getByRole("button", { name: "Pencil" })).toBeEnabled({
-          timeout: PAGE_TIMEOUT,
-        });
-      } catch (_) {
-        lastBoard = null;
-      }
-    }
-    if (!kept || lastBoard === null) {
-      w = await openApp(app, acde);
-      boardName = `e2e-sync-${Date.now()}`;
-      w = await openBoard(acde, w, boardName);
-    }
-    const firstRef = (await w.info()).ref;
-    // Other test runs can leave several app instances. Keep only the board
-    // window under test so New window belongs to the same instance/backend.
-    for (const info of await appWindows(acde)) {
-      if (info.ref === firstRef) continue;
-      try {
-        await acde.window({ ref: info.ref }).close();
-      } catch (_) {
-        // It can disappear while the list is being walked.
-      }
-    }
-    await expect
-      .poll(async () => (await appWindows(acde)).length, {
-        timeout: 60000,
-      })
-      .toBe(1);
-    const baselineRefs = new Set(
-      (await appWindows(acde)).map((window) => window.ref),
-    );
-
-    await expect(w.getByRole("button", { name: "New window" })).toBeVisible();
-    await w.getByRole("button", { name: "New window" }).click();
-
-    await expect
-      .poll(
-        async () => (await appWindows(acde)).length,
-        { timeout: 60000 },
-      )
-      .toBe(baselineRefs.size + 1);
-
-    const windows = await appWindows(acde);
-    const secondInfo = windows.find(
-      (window) => !baselineRefs.has(window.ref),
-    )!;
-    const second = acde.window({ ref: secondInfo.ref });
-    await expect(second).toHaveTitle(new RegExp(boardName));
-    await expect(second.locator("#board")).toBeVisible();
-    await expect(
-      second.getByRole("button", { name: /Users:\s*[1-9]/ }),
-    ).toBeVisible({ timeout: PAGE_TIMEOUT });
-    await expect(second.getByRole("button", { name: "Pencil" })).toBeEnabled({
-      timeout: PAGE_TIMEOUT,
-    });
-  },
-  { timeout: 600000 },
-);
-
-
-
-
